@@ -1,21 +1,24 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import clsx from "clsx";
 import { toast } from "sonner";
-import { PlusIcon, ReceiptIcon, TrashIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
+import { DownloadSimpleIcon, PlusIcon, PrinterIcon, ReceiptIcon, TrashIcon, WhatsappLogoIcon } from "@phosphor-icons/react";
 import { useDB } from "@/lib/store";
 import { fmtDate, fmtMoney, remitoNumber } from "@/lib/format";
-import { whatsappUrl } from "@/lib/share";
+import { canShareFiles, downloadBlob, printBlob, shareFile, whatsappUrl } from "@/lib/share";
+import { buildCuentaPdf, cuentaFileName, cuentaMessage } from "@/lib/cuenta-pdf";
 import { accountOf, chequeStatusLabel, methodLabel, type AccountMove } from "@/lib/cuentas";
 import type { ChequeStatus } from "@/lib/types";
 import { Badge, Button, ButtonLink, ConfirmButton, EmptyState, Panel, Select, Spinner, buttonClass } from "@/components/comun/ui";
 import { PageHeader, pagePad } from "@/components/admin/shell";
 import { AdjustmentDialog, PaymentDialog } from "@/components/admin/cobro";
 
-const statusTone: Record<ChequeStatus, "neutral" | "ok" | "alerta" | "peligro"> = { cartera: "alerta", depositado: "neutral", cobrado: "ok", rechazado: "peligro" };
+const noopSubscribe = () => () => {};
+
+const statusTone: Record<ChequeStatus, "neutral" | "ok" | "alerta" | "peligro"> = { cartera: "alerta", depositado: "neutral", endosado: "neutral", cobrado: "ok", rechazado: "peligro" };
 
 function Cuenta() {
   const id = useSearchParams().get("id") ?? "";
@@ -24,14 +27,31 @@ function Cuenta() {
   const payments = useDB((s) => s.payments);
   const adjustments = useDB((s) => s.adjustments);
   const pos = useDB((s) => s.settings.pointOfSale);
-  const storeName = useDB((s) => s.settings.storeName);
+  const settings = useDB((s) => s.settings);
+  const storeName = settings.storeName;
   const savePayment = useDB((s) => s.savePayment);
   const deletePayment = useDB((s) => s.deletePayment);
   const deleteAdjustment = useDB((s) => s.deleteAdjustment);
   const [paying, setPaying] = useState(false);
   const [adjusting, setAdjusting] = useState(false);
+  const [sending, setSending] = useState(false);
+  const shareable = useSyncExternalStore(noopSubscribe, canShareFiles, () => false);
 
   const acc = useMemo(() => accountOf(id, { remitos, payments, adjustments }), [id, remitos, payments, adjustments]);
+
+  // El PDF se arma de antemano: compartirlo sin esperas mantiene el permiso del toque para la hoja de compartir del teléfono.
+  const [ready, setReady] = useState<{ source: unknown; blob: Blob } | null>(null);
+  useEffect(() => {
+    if (!client || acc.moves.length === 0) return;
+    let cancelled = false;
+    const source = acc;
+    buildCuentaPdf(client, acc, settings)
+      .then((blob) => !cancelled && setReady({ source, blob }))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [client, acc, settings]);
 
   if (!client) {
     return (
@@ -57,6 +77,30 @@ function Cuenta() {
   };
 
   const moves = [...acc.moves].reverse();
+
+  const pdf = async () => (ready && ready.source === acc ? ready.blob : buildCuentaPdf(client, acc, settings));
+  const fileName = cuentaFileName(client);
+
+  // En el teléfono se comparte el PDF directo; en la compu se descarga y se abre el chat con el resumen en texto.
+  const sendSummary = async () => {
+    const msg = cuentaMessage(client, acc, settings);
+    setSending(true);
+    try {
+      const blob = await pdf();
+      if (shareable) {
+        const res = await shareFile(blob, fileName, msg);
+        if (res === "unsupported") toast("Este dispositivo no permite compartir archivos. Descargá el PDF y adjuntalo.");
+        return;
+      }
+      downloadBlob(blob, fileName);
+      window.open(client.phone ? whatsappUrl(client.phone, msg) : `https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+      toast("PDF descargado. Adjuntalo en el chat de WhatsApp que se abrió.");
+    } catch {
+      toast.error("No pudimos armar el PDF. Probá de nuevo.");
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <div>
@@ -101,7 +145,22 @@ function Cuenta() {
         </div>
 
         <Panel as="div" className="overflow-hidden">
-          <h2 className="border-b border-linea px-5 py-3 font-semibold">Movimientos</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-linea px-5 py-3">
+            <h2 className="font-semibold">Movimientos</h2>
+            {moves.length > 0 && (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="whatsapp" size="sm" onClick={sendSummary} loading={sending}>
+                  <WhatsappLogoIcon size={16} /> Mandar resumen
+                </Button>
+                <Button variant="secondary" size="sm" onClick={async () => downloadBlob(await pdf(), fileName)}>
+                  <DownloadSimpleIcon size={16} /> PDF
+                </Button>
+                <Button variant="secondary" size="sm" onClick={async () => printBlob(await pdf())}>
+                  <PrinterIcon size={16} /> Imprimir
+                </Button>
+              </div>
+            )}
+          </div>
           {moves.length === 0 ? (
             <EmptyState title="Sin movimientos">Los remitos de esta clienta y sus pagos van a aparecer acá.</EmptyState>
           ) : (

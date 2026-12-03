@@ -15,7 +15,7 @@ import { Badge, Button, ButtonLink, Dialog, EmptyState, Field, Input, Panel, Pri
 import { ProductImage } from "@/components/comun/product-image";
 import { PageHeader, pagePad } from "@/components/admin/shell";
 
-type Estado = "todos" | "sin" | "bajo" | "ocultos" | "oferta";
+type Estado = "todos" | "con" | "sin" | "bajo" | "ocultos" | "oferta";
 
 function Lista() {
   const params = useSearchParams();
@@ -33,20 +33,23 @@ function Lista() {
 
   const list = useMemo(() => {
     const nq = normalizeText(q);
+    const supplierBrand = new Map(suppliers.map((s) => [s.id, s.brand?.trim() ?? ""]));
     return products
       .filter((p) => {
         if (cat && p.category !== cat) return false;
         if (sup && (p.supplierId ?? "") !== (sup === "-" ? "" : sup)) return false;
         const lvl = stockLevel(p, settings.lowStock);
+        if (estado === "con" && lvl === "sin") return false;
         if (estado === "sin" && lvl !== "sin") return false;
         if (estado === "bajo" && lvl === "ok") return false;
         if (estado === "ocultos" && p.active) return false;
         if (estado === "oferta" && !isOnSale(p)) return false;
-        if (nq && !normalizeText(productSearchText(p)).includes(looksLikeBarcode(q) ? cleanBarcode(q) : nq)) return false;
+        // También por la marca del proveedor, para los artículos que no tienen una propia.
+        if (nq && !normalizeText(`${productSearchText(p)} ${p.brand?.trim() ? "" : (supplierBrand.get(p.supplierId ?? "") ?? "")}`).includes(looksLikeBarcode(q) ? cleanBarcode(q) : nq)) return false;
         return true;
       })
       .sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [products, q, cat, sup, estado, settings.lowStock]);
+  }, [products, suppliers, q, cat, sup, estado, settings.lowStock]);
 
   const categories = [...new Set([...settings.categories, ...products.map((p) => p.category)])];
   const knownBrands = [...new Set([...suppliers.map((s) => s.brand?.trim() ?? ""), ...products.map((p) => p.brand?.trim() ?? "")].filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
@@ -93,6 +96,7 @@ function Lista() {
             </Select>
             <Select aria-label="Estado" value={estado} onChange={(e) => setEstado(e.target.value as Estado)}>
               <option value="todos">Todos</option>
+              <option value="con">Con stock</option>
               <option value="bajo">Stock bajo</option>
               <option value="sin">Sin stock</option>
               <option value="ocultos">Ocultos</option>

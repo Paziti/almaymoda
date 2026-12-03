@@ -50,6 +50,7 @@ export default function ChequesPage() {
             options={[
               { value: "cartera", label: `En cartera (${count("cartera")})` },
               { value: "depositado", label: `Depositados (${count("depositado")})` },
+              { value: "endosado", label: "Endosados" },
               { value: "cobrado", label: "Cobrados" },
               { value: "rechazado", label: "Rechazados" },
               { value: "todos", label: "Todos" },

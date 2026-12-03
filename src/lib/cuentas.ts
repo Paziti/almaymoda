@@ -48,6 +48,7 @@ export const methodLabel: Record<PaymentMethod, string> = {
 export const chequeStatusLabel: Record<ChequeStatus, string> = {
   cartera: "En cartera",
   depositado: "Depositado",
+  endosado: "Endosado",
   cobrado: "Cobrado",
   rechazado: "Rechazado",
 };

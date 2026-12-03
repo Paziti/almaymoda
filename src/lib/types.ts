@@ -146,7 +146,8 @@ export type RemitoEdit = Pick<Remito, "customer" | "items" | "notes" | "discount
 
 export type PaymentMethod = "efectivo" | "transferencia" | "mercadopago" | "cheque" | "otro";
 
-export type ChequeStatus = "cartera" | "depositado" | "cobrado" | "rechazado";
+/** Endosado: se le pasó a otro (un proveedor, por ejemplo); cuenta como cobrado para la clienta. */
+export type ChequeStatus = "cartera" | "depositado" | "endosado" | "cobrado" | "rechazado";
 
 export interface Cheque {
   bank: string;

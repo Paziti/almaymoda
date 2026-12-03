@@ -217,6 +217,7 @@ export function Spinner({ label = "Cargando" }: { label?: string }) {
 
 export function Dialog({ open, onClose, title, children, footer, wide }: { open: boolean; onClose: () => void; title: string; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const pressedBackdrop = useRef(false);
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
@@ -227,8 +228,14 @@ export function Dialog({ open, onClose, title, children, footer, wide }: { open:
     <dialog
       ref={ref}
       onClose={onClose}
+      // Cierra al tocar el fondo solo si el toque empezó ahí: al seleccionar el texto de un campo
+      // y soltar el mouse afuera, el click también llega al <dialog> y se perdía lo cargado.
+      onPointerDown={(e) => {
+        pressedBackdrop.current = e.target === ref.current;
+      }}
       onClick={(e) => {
-        if (e.target === ref.current) onClose();
+        if (e.target === ref.current && pressedBackdrop.current) onClose();
+        pressedBackdrop.current = false;
       }}
       className={clsx(
         "m-auto w-[calc(100%-24px)] max-h-[calc(100dvh-24px)] rounded-2xl bg-papel text-tinta p-0 border border-linea shadow-2xl",
