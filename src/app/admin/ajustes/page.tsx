@@ -12,6 +12,7 @@ import { REMOTE } from "@/lib/supabase";
 import { useRemote } from "@/lib/remote";
 import { Button, ConfirmButton, Field, Input, Panel, Switch, Textarea } from "@/components/comun/ui";
 import { PageHeader, pagePad } from "@/components/admin/shell";
+import { CategoriasEditor } from "@/components/admin/categorias-editor";
 
 const PHOTO_BGS = [
   { value: "#E5DCD2", label: "Piedra (color del logo)" },
@@ -78,7 +79,8 @@ export default function AjustesPage() {
     const markup = parseNumber(markupText) ?? 0;
     if (markup < 0) return toast.error("El recargo minorista no puede ser negativo.");
     if (pin2.length < 4) return toast.error("El PIN tiene que tener al menos 4 números.");
-    updateSettings({ ...form, coefficient: coef, retailMarkup: markup, minPurchase: parseNumber(minText) ?? 0, pin: pin2, nextRemito: Math.max(1, Math.round(form.nextRemito)) });
+    // Las categorías se guardan aparte (CategoriasEditor): no pisarlas con la copia del formulario.
+    updateSettings({ ...form, categories: useDB.getState().settings.categories, coefficient: coef, retailMarkup: markup, minPurchase: parseNumber(minText) ?? 0, pin: pin2, nextRemito: Math.max(1, Math.round(form.nextRemito)) });
     toast.success("Ajustes guardados");
   };
 
@@ -179,7 +181,7 @@ export default function AjustesPage() {
 
         <Panel className="flex flex-col gap-5 p-5">
           <h2 className="font-semibold">Catálogo</h2>
-          <ListEditor label="Categorías" items={form.categories} onChange={(v) => set("categories", v)} placeholder="Ej: Shorts" />
+          <CategoriasEditor />
           <ListEditor label="Medidas disponibles" items={form.sizes} onChange={(v) => set("sizes", v)} placeholder="Ej: 1,5 L" />
           <div className="flex flex-col gap-2">
             <p className="text-sm font-semibold">Fondo de las fotos recortadas por la IA</p>
