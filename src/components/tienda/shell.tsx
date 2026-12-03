@@ -209,7 +209,17 @@ export function ShopShell({ children }: { children: React.ReactNode }) {
 
           <div className="flex flex-col gap-3 border-t border-linea py-6 text-sm text-gris sm:flex-row sm:items-center sm:justify-between">
             <p>© {new Date().getFullYear()} {settings.storeName || "Alma y Moda"}. Venta exclusiva por mayor.</p>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <p>
+                <span lang="en">Powered by</span>{" "}
+                <a href="https://inerpaz.com.ar" target="_blank" rel="noopener" translate="no" className="font-medium text-tinta underline decoration-linea-fuerte underline-offset-[3px] hover:decoration-current">
+                  INERPAZ
+                </a>{" "}
+                x{" "}
+                <a href="https://nexofero.com.ar" target="_blank" rel="noopener" translate="no" className="font-medium text-tinta underline decoration-linea-fuerte underline-offset-[3px] hover:decoration-current">
+                  NEXOFERO
+                </a>
+              </p>
               <ThemeToggle className="inline-flex size-11 items-center justify-center rounded-xl hover:bg-piedra hover:text-tinta" />
             </div>
           </div>
