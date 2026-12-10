@@ -71,7 +71,8 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
   const [newSize, setNewSize] = useState("");
   const [newCategory, setNewCategory] = useState<string | null>(null);
 
-  const [removeBg, setRemoveBg] = useState(true);
+  // Arranca apagado: quitar el fondo se pide a mano, foto por foto.
+  const [removeBg, setRemoveBg] = useState(false);
   const [busy, setBusy] = useState<{ stage: PhotoStage; pct?: number } | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
 

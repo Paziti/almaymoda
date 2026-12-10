@@ -33,11 +33,15 @@ export default function CuentasPage() {
     const nq = normalizeText(q);
     return accounts
       .filter((a) => {
+        // Al buscar por nombre se busca entre todas, también las que quedaron al día.
+        if (nq) {
+          const c = byId.get(a.clientId);
+          return normalizeText(`${c?.name ?? ""} ${c?.business ?? ""} ${c?.city ?? ""}`).includes(nq);
+        }
         if (filtro === "deben" && a.balance <= 0) return false;
         if (filtro === "vencidas" && a.overdue <= 0) return false;
         if (filtro === "favor" && a.balance >= 0) return false;
-        const c = byId.get(a.clientId);
-        return !nq || normalizeText(`${c?.name ?? ""} ${c?.business ?? ""} ${c?.city ?? ""}`).includes(nq);
+        return true;
       })
       .sort((a, b) => b.overdue - a.overdue || b.balance - a.balance);
   }, [accounts, filtro, q, byId]);
@@ -96,7 +100,9 @@ export default function CuentasPage() {
           <Panel>
             <EmptyState icon={<WalletIcon size={40} />} title={accounts.length ? "Nadie en esta lista" : "Todavía no hay cuentas corrientes"}>
               {accounts.length
-                ? "Probá con otro filtro."
+                ? q.trim()
+                  ? "Ninguna cuenta corriente coincide con esa búsqueda."
+                  : "Las que quedaron al día están en Todas."
                 : "Aparecen cuando hacen un remito en cuenta corriente, registran un pago o cargan el saldo anterior de una clienta desde su ficha."}
             </EmptyState>
           </Panel>
