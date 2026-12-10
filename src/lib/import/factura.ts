@@ -49,20 +49,35 @@ export function readInvoice(lines: string[][]): { table: ParsedTable; info: Invo
   const found = lines.map((cells, i) => ({ i, cells, hit: findProduct(cells) })).filter((r) => r.hit);
   if (found.length === 0) return null;
 
-  const rows: string[][] = [];
-  let units = 0;
-  let sum = 0;
-  for (const { cells, hit } of found) {
+  const parts = found.map(({ cells, hit }) => {
     const h = hit!;
     const rest = cells.map((c, k) => ({ c, k })).filter(({ k }) => k !== h.qty && k !== h.unit && k !== h.total);
     // Descripción: el texto más largo. Código: un texto corto sin espacios, a la izquierda.
     const desc = rest.reduce<{ c: string; k: number } | null>((a, b) => (!a || b.c.length > a.c.length ? b : a), null);
-    let code = rest.find(({ c, k }) => k !== desc?.k && c.length <= 20 && !/\s/.test(c))?.c ?? "";
-    let name = desc?.c ?? "";
-    // "1608-BANDOLERA ..." repite el código delante de la descripción.
+    const code = rest.find(({ c, k }) => k !== desc?.k && c.length <= 20 && !/\s/.test(c))?.c ?? "";
+    const name = desc?.c ?? "";
+    // "16417 - Gorro Discovery" trae el código del artículo delante de la descripción.
     const prefix = name.match(/^([A-Za-z0-9][\w./]{0,19})\s*-\s*(.+)$/);
+    return { cells, h, code, name, prefix };
+  });
+
+  // La columna de código no identifica artículos si es un despacho de aduana
+  // (25001IC04215255-Y) o si se repite en renglones de artículos distintos.
+  const despacho = /^\d{5}[A-Z]{2}\d{2}\d{6}-?[A-Z]$/i;
+  const withCode = parts.filter((p) => p.code);
+  const codeIsBad =
+    withCode.some((p) => despacho.test(p.code)) ||
+    (new Set(withCode.map((p) => p.code)).size < withCode.length &&
+      new Set(withCode.map((p) => p.prefix?.[1] ?? p.name)).size > new Set(withCode.map((p) => p.code)).size);
+
+  const rows: string[][] = [];
+  let units = 0;
+  let sum = 0;
+  for (const { cells, h, prefix, ...p } of parts) {
+    let code = codeIsBad ? "" : p.code;
+    let name = p.name;
     if (prefix && (!code || prefix[1].toLowerCase() === code.toLowerCase())) {
-      code = code || prefix[1];
+      code = prefix[1];
       name = prefix[2];
     }
     const qty = num(cells[h.qty])!;

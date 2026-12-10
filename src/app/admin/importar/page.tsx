@@ -10,6 +10,7 @@ import { fmtDateTime, fmtMoney, fmtNumber, parseNumber } from "@/lib/format";
 import { salePrice } from "@/lib/pricing";
 import { ACCEPTED, parseFile, type ParseResult } from "@/lib/import/parse";
 import { buildDiff, diffToChanges, FIELD_LABELS, guessMapping, type BuildOptions, type DiffKind, type DiffRow, type FieldKey } from "@/lib/import/mapping";
+import { applyCodeSplit, CODE_SPLIT_LABELS, type CodeSplit } from "@/lib/import/split";
 import { Badge, Button, ButtonLink, Field, Input, Panel, Segmented, Select, Spinner, Switch } from "@/components/comun/ui";
 import { PageHeader, pagePad } from "@/components/admin/shell";
 
@@ -39,6 +40,7 @@ export default function ImportarPage() {
   const [result, setResult] = useState<ParseResult | null>(null);
   const [tableIdx, setTableIdx] = useState(0);
   const [mapping, setMapping] = useState<FieldKey[]>([]);
+  const [codeSplit, setCodeSplit] = useState<CodeSplit>("none");
   const [dragging, setDragging] = useState(false);
   const [opts, setOpts] = useState<BuildOptions>({ supplierId: null, updateCost: true, updateName: false, createNew: true, costAdjustPct: 0 });
   const [discountText, setDiscountText] = useState("");
@@ -61,9 +63,10 @@ export default function ImportarPage() {
       setResult(r);
       setTableIdx(0);
       setMapping(guessMapping(r.tables[0]));
-      // En facturas y presupuestos, el pie dice la bonificación y si los precios son sin IVA.
-      setDiscountText(r.invoice?.discountPct ? fmtPct(r.invoice.discountPct) : "");
-      setSurchargeText(r.invoice?.vatPct ? fmtPct(r.invoice.vatPct) : "");
+      setCodeSplit("none");
+      // La bonificación y el IVA del pie de la factura no se aplican solos: se ofrecen con un botón.
+      setDiscountText("");
+      setSurchargeText("");
       setStockMode("add");
       setStep(2);
     } catch (e) {
@@ -78,18 +81,22 @@ export default function ImportarPage() {
     if (!result) return;
     setTableIdx(i);
     setMapping(guessMapping(result.tables[i]));
+    setCodeSplit("none");
   };
 
+  // Con "separar el código", la tabla que se importa trae una columna de código sacada de la descripción.
+  const split = useMemo(() => (table ? applyCodeSplit(table, mapping, codeSplit) : null), [table, mapping, codeSplit]);
+  const splitting = codeSplit !== "none" && mapping.includes("name");
   const hasStock = mapping.includes("stock");
-  const canContinue = mapping.includes("code") && (mapping.includes("cost") || hasStock);
+  const canContinue = !!split && split.mapping.includes("code") && (mapping.includes("cost") || hasStock);
 
   const factor = (1 - (parseNumber(discountText) ?? 0) / 100) * (1 + (parseNumber(surchargeText) ?? 0) / 100);
 
   const toReview = () => {
-    if (!table) return;
+    if (!split) return;
     const o = { ...opts, costAdjustPct: (factor - 1) * 100 };
     setOpts(o);
-    setRows(buildDiff(table, mapping, products, o));
+    setRows(buildDiff(split.table, split.mapping, products, o));
     setFilter("todos");
     setStep(3);
   };
@@ -231,7 +238,8 @@ export default function ImportarPage() {
                     <span className="num font-semibold text-tinta">{fmtNumber(invoice.items)}</span> artículos y{" "}
                     <span className="num font-semibold text-tinta">{fmtNumber(invoice.units)}</span> unidades en total
                     {invoice.discountPct ? `, con bonificación del ${fmtPct(invoice.discountPct)} %` : ""}
-                    {invoice.vatPct ? `, precios sin IVA (${fmtPct(invoice.vatPct)} %)` : ""}. Tomamos cada renglón donde la cantidad por el precio da el importe; los totales y los datos fiscales quedan afuera.
+                    {invoice.vatPct ? `, precios sin IVA (${fmtPct(invoice.vatPct)} %)` : ""}.
+                    {invoice.discountPct || invoice.vatPct ? " No se aplican solos: si querés usarlos, tocá los botones debajo de Bonificación e IVA." : ""} Tomamos cada renglón donde la cantidad por el precio da el importe; los totales y los datos fiscales quedan afuera.
                   </p>
                 </div>
               </Panel>
@@ -284,7 +292,33 @@ export default function ImportarPage() {
                   );
                 })}
               </ul>
-              {!canContinue && <p className="text-sm font-semibold text-alerta">Marcá al menos la columna de Código y la de Costo o Stock.</p>}
+              {mapping.includes("name") && split && (
+                <div className="flex flex-col gap-2 rounded-xl border border-linea p-3">
+                  <p className="font-semibold">¿El código está dentro de la descripción?</p>
+                  <p className="text-sm text-gris">Si el código viene pegado al texto (por ejemplo &quot;16417 - Gorro Discovery&quot;), elegí dónde está y lo separamos. La columna marcada como Código deja de usarse.</p>
+                  <Segmented label="Dónde está el código" value={codeSplit} onChange={setCodeSplit} options={(Object.keys(CODE_SPLIT_LABELS) as CodeSplit[]).map((k) => ({ value: k, label: CODE_SPLIT_LABELS[k] }))} />
+                  {splitting && (
+                    <>
+                      <ul className="flex flex-col gap-1 text-sm">
+                        {split.table.rows
+                          .filter((r) => r[mapping.indexOf("name")])
+                          .slice(0, 4)
+                          .map((r, i) => (
+                            <li key={i} className="flex gap-2">
+                              <span className="num min-w-24 font-semibold">{r[table.headers.length] || "—"}</span>
+                              <span className="truncate text-gris">{r[mapping.indexOf("name")]}</span>
+                            </li>
+                          ))}
+                      </ul>
+                      {(() => {
+                        const missing = split.table.rows.filter((r) => r[mapping.indexOf("name")] && !r[table.headers.length]).length;
+                        return missing > 0 ? <p className="text-sm font-semibold text-alerta">En {fmtNumber(missing)} filas no se encontró el código de esa forma. Probá otra opción.</p> : null;
+                      })()}
+                    </>
+                  )}
+                </div>
+              )}
+              {!canContinue && <p className="text-sm font-semibold text-alerta">Marcá al menos la columna de Código (o separalo de la descripción) y la de Costo o Stock.</p>}
             </Panel>
 
             <Panel className="grid gap-5 p-5 md:grid-cols-2">
@@ -301,9 +335,19 @@ export default function ImportarPage() {
               <div className="grid grid-cols-2 gap-3">
                 <Field label="Bonificación (%)" htmlFor="desc" hint="Se descuenta del precio leído.">
                   <Input id="desc" inputMode="decimal" className="num" placeholder="0" value={discountText} onChange={(e) => setDiscountText(e.target.value)} />
+                  {readingInvoice && invoice.discountPct && parseNumber(discountText) !== invoice.discountPct && (
+                    <Button variant="secondary" size="sm" className="mt-2" onClick={() => setDiscountText(fmtPct(invoice.discountPct!))}>
+                      Usar la de la factura ({fmtPct(invoice.discountPct)} %)
+                    </Button>
+                  )}
                 </Field>
                 <Field label="IVA u otro recargo (%)" htmlFor="rec" hint="21 si los precios son sin IVA.">
                   <Input id="rec" inputMode="decimal" className="num" placeholder="0" value={surchargeText} onChange={(e) => setSurchargeText(e.target.value)} />
+                  {readingInvoice && invoice.vatPct && parseNumber(surchargeText) !== invoice.vatPct && (
+                    <Button variant="secondary" size="sm" className="mt-2" onClick={() => setSurchargeText(fmtPct(invoice.vatPct!))}>
+                      Sumar el IVA de la factura ({fmtPct(invoice.vatPct)} %)
+                    </Button>
+                  )}
                 </Field>
                 {Math.abs(factor - 1) > 0.00001 && (
                   <p className="col-span-2 text-sm text-gris">
