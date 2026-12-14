@@ -9,14 +9,22 @@ export const cleanBarcode = (s: string) => s.replace(/\D/g, "");
 
 export const looksLikeBarcode = (s: string) => /^\d{8,14}$/.test(s.trim());
 
-/** Texto en el que buscan los buscadores del panel: código, nombre y código de barras. */
-export const productSearchText = (p: Pick<Product, "code" | "name" | "barcode" | "brand">) => `${p.code} ${p.name} ${p.barcode ?? ""} ${p.brand ?? ""}`;
+/** Códigos de barras por artículo: cada color suele traer el suyo. */
+export const MAX_BARCODES = 4;
+
+type WithBarcodes = Pick<Product, "barcode" | "moreBarcodes">;
+
+/** Todos los códigos de barras del artículo, el principal primero. */
+export const barcodesOf = (p: WithBarcodes): string[] => [p.barcode ?? "", ...(p.moreBarcodes ?? [])].filter(Boolean);
+
+/** Texto en el que buscan los buscadores del panel: código, nombre y códigos de barras. */
+export const productSearchText = (p: Pick<Product, "code" | "name" | "brand"> & WithBarcodes) => `${p.code} ${p.name} ${barcodesOf(p).join(" ")} ${p.brand ?? ""}`;
 
 /** Artículo que coincide exacto con lo tipeado o pistoleado: por código de barras o por código. */
-export function findExact<T extends Pick<Product, "code" | "barcode">>(products: T[], q: string): T | undefined {
+export function findExact<T extends Pick<Product, "code"> & WithBarcodes>(products: T[], q: string): T | undefined {
   const digits = cleanBarcode(q);
   if (looksLikeBarcode(q)) {
-    const byBarcode = products.find((p) => p.barcode && p.barcode === digits);
+    const byBarcode = products.find((p) => barcodesOf(p).includes(digits));
     if (byBarcode) return byBarcode;
   }
   const nq = normalizeText(q);
@@ -24,7 +32,7 @@ export function findExact<T extends Pick<Product, "code" | "barcode">>(products:
 }
 
 /** Busca artículos: primero el que coincide exacto, después los que contienen el texto. */
-export function searchProducts<T extends Pick<Product, "code" | "name" | "barcode">>(products: T[], q: string, limit = 8): T[] {
+export function searchProducts<T extends Pick<Product, "code" | "name"> & WithBarcodes>(products: T[], q: string, limit = 8): T[] {
   const nq = normalizeText(q);
   if (!nq) return [];
   const exact = findExact(products, q);

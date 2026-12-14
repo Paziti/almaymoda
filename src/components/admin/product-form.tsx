@@ -10,7 +10,7 @@ import type { Product, Variant } from "@/lib/types";
 import { fmtCoef, fmtMoney, now, parseNumber, uid } from "@/lib/format";
 import { DEFAULT_SALE_PERCENT, coefSourceLabel, discounted, effectiveCoefficient, retailFromWholesale, roundPrice } from "@/lib/pricing";
 import { processPhoto, type PhotoStage } from "@/lib/image";
-import { cleanBarcode, looksLikeBarcode } from "@/lib/barcode";
+import { MAX_BARCODES, barcodesOf, cleanBarcode, looksLikeBarcode } from "@/lib/barcode";
 import { Button, ConfirmButton, Field, Input, Panel, PriceTag, Segmented, Select, Switch, Textarea } from "@/components/comun/ui";
 import { PageHeader, pagePad } from "./shell";
 
@@ -53,7 +53,12 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
   const updateSettings = useDB((s) => s.updateSettings);
 
   const isNew = !initial;
-  const [p, setP] = useState<Product>(() => initial ?? { ...blank(settings.categories[0] ?? "Sin categoría"), barcode: initialBarcode ? cleanBarcode(initialBarcode) : "" });
+  const [p, setP] = useState<Product>(() => initial ?? blank(settings.categories[0] ?? "Sin categoría"));
+  // Cuatro casilleros de código de barras: cada color suele traer el suyo.
+  const [codes, setCodes] = useState<string[]>(() => {
+    const list = initial ? barcodesOf(initial) : initialBarcode ? [cleanBarcode(initialBarcode)] : [];
+    return Array.from({ length: MAX_BARCODES }, (_, i) => list[i] ?? "");
+  });
   const [costText, setCostText] = useState(initial ? String(initial.cost).replace(".", ",") : "");
   const [coefText, setCoefText] = useState(initial?.coefficient ? String(initial.coefficient).replace(".", ",") : "");
   const [fixedText, setFixedText] = useState(initial?.priceOverride ? String(initial.priceOverride) : "");
@@ -133,12 +138,16 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
     if (!p.name.trim()) errs.name = "Poné un nombre.";
     if (!p.code.trim()) errs.code = "Poné un código (o tocá Generar).";
     else if (products.some((x) => x.id !== p.id && x.code.trim().toLowerCase() === p.code.trim().toLowerCase())) errs.code = "Ya hay otro artículo con este código.";
-    const barcode = cleanBarcode(p.barcode ?? "");
-    if (barcode && !looksLikeBarcode(barcode)) errs.barcode = "Un código de barras tiene entre 8 y 14 números.";
-    else if (barcode) {
-      const other = products.find((x) => x.id !== p.id && x.barcode === barcode);
-      if (other) errs.barcode = `Ya lo tiene ${other.name} (${other.code}).`;
-    }
+    const barcodes = codes.map(cleanBarcode).filter(Boolean);
+    barcodes.forEach((code, i) => {
+      if (errs.barcode) return;
+      if (!looksLikeBarcode(code)) errs.barcode = `El ${code} no es un código de barras: tiene que tener entre 8 y 14 números.`;
+      else if (barcodes.indexOf(code) !== i) errs.barcode = `El ${code} está cargado dos veces.`;
+      else {
+        const other = products.find((x) => x.id !== p.id && barcodesOf(x).includes(code));
+        if (other) errs.barcode = `El ${code} ya lo tiene ${other.name} (${other.code}).`;
+      }
+    });
     if (priceMode === "fijo" && !(parseNumber(fixedText) ?? 0)) errs.price = "Poné el precio fijo.";
     if (p.onSale && !saleOk) errs.sale = "Poné un descuento entre 1 y 90 %.";
     if (priceMode !== "fijo" && cost <= 0) errs.cost = "Poné el costo para calcular el precio.";
@@ -167,7 +176,8 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
       name: p.name.trim(),
       brand: (p.brand ?? "").trim(),
       code: p.code.trim(),
-      barcode: cleanBarcode(p.barcode ?? "") || undefined,
+      barcode: barcodes[0],
+      moreBarcodes: barcodes.length > 1 ? barcodes.slice(1) : undefined,
       cost,
       coefficient: priceMode === "coef" && ownCoef ? ownCoef : null,
       priceOverride: priceMode === "fijo" ? parseNumber(fixedText) : null,
@@ -258,23 +268,29 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
                   </Button>
                 </div>
               </Field>
-              <Field label="Código de barras" htmlFor="f-barcode" error={errors.barcode} hint="Opcional. Tocá acá y pistoleá el artículo.">
-                <Input
-                  id="f-barcode"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  className="num"
-                  placeholder="Ej: 4790030293164"
-                  value={p.barcode ?? ""}
-                  onChange={(e) => set("barcode", cleanBarcode(e.target.value))}
-                  // La pistola termina con Enter: pasar al código corto, que hay que escribir a mano.
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      if (!p.code) document.getElementById("f-code")?.focus();
-                    }
-                  }}
-                />
+              <Field label="Códigos de barras" htmlFor="f-barcode-0" error={errors.barcode} hint="Opcionales. Si cada color trae su código, cargá uno en cada casillero. Tocá uno y pistoleá.">
+                <div className="grid grid-cols-2 gap-2">
+                  {codes.map((code, i) => (
+                    <Input
+                      key={i}
+                      id={`f-barcode-${i}`}
+                      aria-label={`Código de barras ${i + 1}`}
+                      inputMode="numeric"
+                      autoComplete="off"
+                      className="num"
+                      placeholder={`Código ${i + 1}`}
+                      value={code}
+                      onChange={(e) => setCodes(codes.map((c, k) => (k === i ? cleanBarcode(e.target.value) : c)))}
+                      // La pistola termina con Enter: pasar al casillero siguiente.
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          document.getElementById(i < MAX_BARCODES - 1 ? `f-barcode-${i + 1}` : "f-code")?.focus();
+                        }
+                      }}
+                    />
+                  ))}
+                </div>
               </Field>
               <Field label="Categoría" htmlFor="f-cat">
                 {newCategory === null ? (

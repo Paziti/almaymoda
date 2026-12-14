@@ -6,6 +6,7 @@ import clsx from "clsx";
 import { MagnifyingGlassIcon, HandbagIcon, UserIcon, ChatCircleTextIcon, ArrowElbowDownLeftIcon, type Icon } from "@phosphor-icons/react";
 import { useDB } from "@/lib/store";
 import { normalizeText } from "@/lib/format";
+import { barcodesOf } from "@/lib/barcode";
 
 export interface CommandPage {
   href: string;
@@ -56,7 +57,7 @@ export function CommandPalette({ open, onClose, pages }: { open: boolean; onClos
     if (n) {
       out.push(
         ...products
-          .filter((p) => match(`${p.name} ${p.code} ${p.category} ${p.barcode ?? ""}`))
+          .filter((p) => match(`${p.name} ${p.code} ${p.category} ${barcodesOf(p).join(" ")}`))
           .slice(0, 6)
           .map((p) => ({ id: p.id, href: `/admin/productos/editar?id=${p.id}`, label: p.name, hint: p.code, icon: HandbagIcon, group: "Artículos" })),
         ...clients

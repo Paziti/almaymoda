@@ -13,6 +13,8 @@ export interface Product {
   code: string;
   /** Código de barras que lee la pistola. Opcional: hay artículos que no tienen. Sólo dígitos. */
   barcode?: string;
+  /** Otros códigos de barras del mismo artículo (hasta 3): cada color suele traer el suyo. */
+  moreBarcodes?: string[];
   name: string;
   description: string;
   category: string;
