@@ -285,7 +285,7 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
                 className="sm:col-span-2"
                 hint={
                   manyColors
-                    ? "Opcionales. Si cada color trae su código, pistoleá uno en cada casillero y elegí su color: en el remito entra directo ese color."
+                    ? "Elegí el color de cada código: al pistolearlo en el remito entra directo ese color."
                     : "Opcionales. Tocá un casillero y pistoleá. Si el artículo tiene varios colores, agregalos abajo y acá vas a poder elegir el color de cada código."
                 }
               >
@@ -310,17 +310,20 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
                       }}
                     />
                     {manyColors && (
-                      <Select
-                        aria-label={`Color del código ${i + 1}`}
-                        className="w-36 shrink-0"
-                        value={colors.includes(codeColors[i]) ? codeColors[i] : ""}
-                        onChange={(e) => setCodeColors(codeColors.map((c, k) => (k === i ? e.target.value : c)))}
-                      >
-                        <option value="">Color…</option>
-                        {colors.map((c) => (
-                          <option key={c}>{c}</option>
-                        ))}
-                      </Select>
+                      // Select trae w-full: el ancho fijo va en una caja aparte.
+                      <div className="w-36 shrink-0">
+                        <Select
+                          aria-label={`Color del código ${i + 1}`}
+                          className={clsx(!colors.includes(codeColors[i]) && "text-gris")}
+                          value={colors.includes(codeColors[i]) ? codeColors[i] : ""}
+                          onChange={(e) => setCodeColors(codeColors.map((c, k) => (k === i ? e.target.value : c)))}
+                        >
+                          <option value="">Color…</option>
+                          {colors.map((c) => (
+                            <option key={c}>{c}</option>
+                          ))}
+                        </Select>
+                      </div>
                     )}
                     </div>
                   ))}
