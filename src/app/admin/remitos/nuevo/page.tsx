@@ -7,11 +7,11 @@ import { MagnifyingGlassIcon, TrashIcon, PlusIcon } from "@phosphor-icons/react"
 import { useDB } from "@/lib/store";
 import { variantLabel } from "@/lib/labels";
 import { fmtDate, fmtMoney, parseNumber, remitoNumber, uid } from "@/lib/format";
-import { findExact, looksLikeBarcode, searchProducts } from "@/lib/barcode";
+import { colorOfBarcode, findExact, looksLikeBarcode, searchProducts } from "@/lib/barcode";
 import { totalStock } from "@/lib/pricing";
 import { useListPricer } from "@/lib/hooks";
 import { brandOf, remitoTotals } from "@/lib/remito-pdf";
-import type { Client, LineItem, PriceList, Product } from "@/lib/types";
+import type { Client, LineItem, PriceList, Product, Variant } from "@/lib/types";
 import { Button, ButtonLink, EmptyState, Field, IconButton, Input, Panel, Segmented, Select, Spinner, Stepper, Switch, Textarea } from "@/components/comun/ui";
 import { ProductImage } from "@/components/comun/product-image";
 import { PageHeader, pagePad } from "@/components/admin/shell";
@@ -63,6 +63,8 @@ function Builder() {
   const [q, setQ] = useState("");
   const [picking, setPicking] = useState<Product | null>(null);
   const [pickQty, setPickQty] = useState<Record<string, number>>({});
+  // Color pistoleado que tiene varias medidas: el cuadro muestra sólo ese color.
+  const [pickColor, setPickColor] = useState<string | null>(null);
   const [discountText, setDiscountText] = useState(editing?.discount ? String(editing.discount) : "");
   const [notes, setNotes] = useState(editing?.notes ?? order?.notes ?? "");
   // Al editar, si la clienta queda con saldo a favor se pide tocar Guardar dos veces (con el mismo total).
@@ -97,27 +99,34 @@ function Builder() {
     if (c) changeList(c.retail ? "minorista" : "mayorista");
   };
 
-  /** Suma una unidad. Lo usa la pistola con artículos de un solo color y medida: cada lectura es +1. */
-  const addOne = (p: Product) => {
-    const v = p.variants[0];
+  /** Suma una unidad. Lo usa la pistola cuando el código dice qué color y medida es: cada lectura es +1. */
+  const addOne = (p: Product, v: Variant) => {
     setLines((ls) => {
       const i = ls.findIndex((l) => l.variantId === v.id);
       if (i >= 0) return ls.map((l, k) => (k === i ? { ...l, qty: l.qty + 1 } : l));
       return [...ls, { key: uid("l"), productId: p.id, variantId: v.id, code: p.code, name: p.name, size: v.size, color: v.color, qty: 1, unitPrice: pricer(p) }];
     });
-    toast.success(`+1 ${p.name}`, { id: "scan", duration: 1500 });
+    toast.success(`+1 ${p.name}${p.variants.length > 1 ? `, ${variantLabel(v.size, v.color)}` : ""}`, { id: "scan", duration: 1500 });
   };
 
-  /** Enter en el buscador (la pistola lo manda sola): agrega el artículo exacto o abre sus colores. */
+  const openPicker = (p: Product, color: string | null = null) => {
+    setPicking(p);
+    setPickColor(color);
+    setPickQty({});
+  };
+
+  /**
+   * Enter en el buscador (la pistola lo manda sola): agrega el artículo exacto o abre sus colores.
+   * Si el código de barras es de un color, entra directo ese color (si tiene varias medidas, se elige la medida).
+   */
   const onSearchEnter = () => {
     const target = findExact(products, q) ?? (results.length === 1 ? results[0] : undefined);
     if (!target) return;
+    const color = colorOfBarcode(target, q);
     setQ("");
-    if (target.variants.length === 1) addOne(target);
-    else {
-      setPicking(target);
-      setPickQty({});
-    }
+    const options = color ? target.variants.filter((v) => v.color === color) : target.variants;
+    if (options.length === 1) addOne(target, options[0]);
+    else openPicker(target, color ?? null);
   };
 
   const addPicked = () => {
@@ -214,7 +223,50 @@ function Builder() {
     router.replace(`/admin/remitos/ver?id=${remito.id}`);
   };
 
-  const setLine = (key: string, patch: Partial<Line>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...patch } : l)));
+  // En pantalla, el mismo artículo al mismo precio va en un solo renglón aunque tenga varios colores.
+  // Por dentro cada color sigue siendo un renglón, para descontar bien el stock.
+  const groups = useMemo(() => {
+    const out: { key: string; lines: Line[] }[] = [];
+    const at = new Map<string, number>();
+    for (const l of lines) {
+      const k = l.productId ? `${l.productId}|${l.unitPrice}` : l.key;
+      const n = at.get(k);
+      if (n === undefined) {
+        at.set(k, out.length);
+        out.push({ key: l.key, lines: [l] });
+      } else out[n].lines.push(l);
+    }
+    return out;
+  }, [lines]);
+
+  const groupKeys = (g: { lines: Line[] }) => new Set(g.lines.map((l) => l.key));
+
+  /** Cambia la cantidad total del renglón: suma al último color pistoleado y resta empezando por el último. */
+  const setGroupQty = (g: { lines: Line[] }, n: number) => {
+    let diff = n - g.lines.reduce((a, l) => a + l.qty, 0);
+    if (!diff) return;
+    const keys = groupKeys(g);
+    setLines((ls) => {
+      const next = [...ls];
+      for (let i = next.length - 1; i >= 0 && diff !== 0; i--) {
+        if (!keys.has(next[i].key)) continue;
+        if (diff > 0) {
+          next[i] = { ...next[i], qty: next[i].qty + diff };
+          diff = 0;
+        } else {
+          const take = Math.min(next[i].qty, -diff);
+          diff += take;
+          next[i] = { ...next[i], qty: next[i].qty - take };
+        }
+      }
+      return next.filter((l) => l.qty > 0);
+    });
+  };
+
+  const setGroupPrice = (g: { lines: Line[] }, unitPrice: number) => {
+    const keys = groupKeys(g);
+    setLines((ls) => ls.map((l) => (keys.has(l.key) ? { ...l, unitPrice } : l)));
+  };
 
   if (editId && (!editing || editing.status === "anulado")) {
     return (
@@ -309,7 +361,7 @@ function Builder() {
                 <ul className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-linea bg-papel shadow-xl">
                   {results.map((p) => (
                     <li key={p.id}>
-                      <button type="button" onClick={() => (setPicking(p), setPickQty({}))} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-piedra">
+                      <button type="button" onClick={() => openPicker(p)} className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-piedra">
                         <div className="w-9 shrink-0 overflow-hidden rounded-md">
                           <ProductImage product={p} sizes="sm" />
                         </div>
@@ -345,7 +397,7 @@ function Builder() {
                   <p className="text-sm text-gris">Este artículo no tiene colores cargados.</p>
                 ) : (
                   <ul className="flex flex-col divide-y divide-linea">
-                    {picking.variants.map((v) => (
+                    {picking.variants.filter((v) => !pickColor || v.color === pickColor).map((v) => (
                       <li key={v.id} className="flex items-center justify-between gap-3 py-2">
                         <span className="min-w-0 text-sm">
                           <span className="font-semibold">{variantLabel(v.size, v.color)}</span> <span className={v.stock > 0 ? "text-gris" : "text-peligro"}>· hay {v.stock}</span>
@@ -368,24 +420,30 @@ function Builder() {
 
             {lines.length > 0 ? (
               <ul className="flex flex-col divide-y divide-linea rounded-xl border border-linea">
-                {lines.map((l) => (
-                  <li key={l.key} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{l.name}</p>
-                      <p className="num text-sm text-gris">
-                        {l.code}
-                        {(l.size || l.color) && `, ${variantLabel(l.size, l.color)}`}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Stepper size="sm" label={`cantidad ${l.name}`} value={l.qty} min={1} onChange={(n) => setLine(l.key, { qty: n })} />
-                      <Input aria-label={`Precio unitario ${l.name}`} inputMode="decimal" className="num min-h-10 w-28 text-right" value={l.unitPrice} onChange={(e) => setLine(l.key, { unitPrice: parseNumber(e.target.value) ?? 0 })} />
-                      <IconButton label={`Quitar ${l.name}`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))} className="text-gris">
-                        <TrashIcon size={18} />
-                      </IconButton>
-                    </div>
-                  </li>
-                ))}
+                {groups.map((g) => {
+                  const l = g.lines[0];
+                  const qty = g.lines.reduce((a, x) => a + x.qty, 0);
+                  return (
+                    <li key={g.key} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate font-semibold">{l.name}</p>
+                        <p className="num text-sm text-gris">
+                          {l.code}
+                          {g.lines.length > 1
+                            ? `, ${g.lines.map((x) => `${variantLabel(x.size, x.color)} ${x.qty}`).join(" · ")}`
+                            : (l.size || l.color) && `, ${variantLabel(l.size, l.color)}`}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Stepper size="sm" label={`cantidad ${l.name}`} value={qty} min={1} onChange={(n) => setGroupQty(g, n)} />
+                        <Input aria-label={`Precio unitario ${l.name}`} inputMode="decimal" className="num min-h-10 w-28 text-right" value={l.unitPrice} onChange={(e) => setGroupPrice(g, parseNumber(e.target.value) ?? 0)} />
+                        <IconButton label={`Quitar ${l.name}`} onClick={() => setLines((ls) => ls.filter((x) => !groupKeys(g).has(x.key)))} className="text-gris">
+                          <TrashIcon size={18} />
+                        </IconButton>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             ) : (
               <p className="rounded-xl bg-piedra px-4 py-3 text-sm text-gris">Buscá artículos arriba y elegí cantidades por color.</p>

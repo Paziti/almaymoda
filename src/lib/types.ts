@@ -15,6 +15,8 @@ export interface Product {
   barcode?: string;
   /** Otros códigos de barras del mismo artículo (hasta 3): cada color suele traer el suyo. */
   moreBarcodes?: string[];
+  /** De qué color es cada código de barras ({ código: color }). Un código que no figura sirve para cualquier color. */
+  barcodeColors?: Record<string, string>;
   name: string;
   description: string;
   category: string;

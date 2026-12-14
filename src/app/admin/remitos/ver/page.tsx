@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { DownloadSimpleIcon, EnvelopeIcon, ShareNetworkIcon, WhatsappLogoIcon, CheckIcon, PencilSimpleIcon, PrinterIcon } from "@phosphor-icons/react";
 import { useDB } from "@/lib/store";
 import { fmtDate, fmtDateTime, fmtMoney, remitoNumber } from "@/lib/format";
-import { buildRemitoPdf, remitoFileName, remitoMessage, remitoTotals, withBrands } from "@/lib/remito-pdf";
+import { buildRemitoPdf, groupedItems, remitoFileName, remitoMessage, remitoTotals, withBrands } from "@/lib/remito-pdf";
 import { canShareFiles, downloadBlob, mailtoUrl, printBlob, shareFile, whatsappUrl } from "@/lib/share";
 import { remitoStatus } from "@/lib/labels";
 import { Badge, Button, ButtonLink, ConfirmButton, EmptyState, Panel } from "@/components/comun/ui";
@@ -142,7 +142,7 @@ export default function RemitoPage() {
             )}
             <div className="md:hidden">
               <ul className="divide-y divide-linea">
-                {remito.items.map((i, k) => (
+                {groupedItems(remito.items).map((i, k) => (
                   <li key={k} className="flex justify-between gap-3 px-4 py-2.5 text-sm">
                     <span className="min-w-0">
                       <span className="num font-semibold">{i.qty} ×</span> {i.name}

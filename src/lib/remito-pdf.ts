@@ -2,7 +2,6 @@
 
 import type { ID, Product, Remito, Settings, Supplier } from "./types";
 import { fmtDate, fmtMoney, remitoNumber } from "./format";
-import { variantLabel } from "./labels";
 
 /**
  * Marca de un artículo: la suya o, si no tiene, la marca por defecto de su proveedor.
@@ -20,6 +19,27 @@ export function brandOf(productId: ID | null, products: Product[], suppliers: Su
 export function withBrands(r: Remito, products: Product[], suppliers: Supplier[]): Remito {
   if (r.items.every((i) => i.brand !== undefined)) return r;
   return { ...r, items: r.items.map((i) => (i.brand !== undefined ? i : { ...i, brand: brandOf(i.productId, products, suppliers) })) };
+}
+
+/**
+ * Renglones como los ve la clienta: el mismo artículo al mismo precio va en un solo renglón,
+ * aunque se haya pistoleado en varios colores (el remito guarda cada color para el stock).
+ */
+export function groupedItems(items: Remito["items"]): Remito["items"] {
+  const out: Remito["items"] = [];
+  const at = new Map<string, number>();
+  for (const i of items) {
+    const k = `${i.productId ?? `libre:${i.name}`}|${i.unitPrice}|${i.brand ?? ""}`;
+    const n = at.get(k);
+    if (n === undefined) {
+      at.set(k, out.length);
+      out.push({ ...i });
+    } else {
+      const g = out[n];
+      out[n] = { ...g, qty: g.qty + i.qty, variantId: null, size: g.size === i.size ? g.size : "", color: g.color === i.color ? g.color : "" };
+    }
+  }
+  return out;
 }
 
 export const remitoTotals = (r: Pick<Remito, "items" | "discount">) => {
@@ -101,7 +121,7 @@ export async function buildRemitoPdf(r: Remito, s: Settings): Promise<Blob> {
     startY: y,
     margin: { left: M, right: M },
     head: [["Código", "Artículo", "Marca", "Cant.", "P. unit.", "Importe"]],
-    body: r.items.map((i) => [i.code, i.name, i.brand ?? "", String(i.qty), fmtMoney(i.unitPrice), fmtMoney(i.qty * i.unitPrice)]),
+    body: groupedItems(r.items).map((i) => [i.code, i.name, i.brand ?? "", String(i.qty), fmtMoney(i.unitPrice), fmtMoney(i.qty * i.unitPrice)]),
     styles: { font: "helvetica", fontSize: 9, textColor: INK, cellPadding: 2.4, lineColor: LINE, lineWidth: 0 },
     headStyles: { fillColor: INK, textColor: [255, 255, 255], fontStyle: "bold" },
     alternateRowStyles: { fillColor: [249, 245, 247] },
@@ -157,7 +177,7 @@ export async function buildRemitoPdf(r: Remito, s: Settings): Promise<Blob> {
 
 export function remitoMessage(r: Remito, s: Settings) {
   const { total, units } = remitoTotals(r);
-  const lines = r.items.map((i) => `• ${i.qty} × ${i.name}${i.size || i.color ? `, ${variantLabel(i.size, i.color)}` : ""}`);
+  const lines = groupedItems(r.items).map((i) => `• ${i.qty} × ${i.name}${i.code && i.code !== "-" ? ` (${i.code})` : ""} · ${fmtMoney(i.qty * i.unitPrice)}`);
   return [
     `Hola ${r.customer.name || ""}! Te paso el remito N° ${remitoNumber(s.pointOfSale, r.number)} de ${s.storeName}.`,
     "",

@@ -59,6 +59,8 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
     const list = initial ? barcodesOf(initial) : initialBarcode ? [cleanBarcode(initialBarcode)] : [];
     return Array.from({ length: MAX_BARCODES }, (_, i) => list[i] ?? "");
   });
+  // Color de cada casillero, para que al pistolear en el remito entre directo ese color.
+  const [codeColors, setCodeColors] = useState<string[]>(() => codes.map((c) => initial?.barcodeColors?.[c] ?? ""));
   const [costText, setCostText] = useState(initial ? String(initial.cost).replace(".", ",") : "");
   const [coefText, setCoefText] = useState(initial?.coefficient ? String(initial.coefficient).replace(".", ",") : "");
   const [fixedText, setFixedText] = useState(initial?.priceOverride ? String(initial.priceOverride) : "");
@@ -72,6 +74,7 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
   const [colors, setColors] = useState<string[]>(initColors.length ? initColors : ["Único"]);
   const [stock, setStock] = useState<Record<string, number>>(() => Object.fromEntries((initial?.variants ?? []).map((v) => [key(v.color, v.size), v.stock])));
   const ids = useRef<Record<string, string>>(Object.fromEntries((initial?.variants ?? []).map((v) => [key(v.color, v.size), v.id])));
+  const manyColors = colors.length > 1;
   const [newColor, setNewColor] = useState("");
   const [newSize, setNewSize] = useState("");
   const [newCategory, setNewCategory] = useState<string | null>(null);
@@ -171,6 +174,12 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
       }
     }
 
+    const barcodeColors: Record<string, string> = {};
+    codes.forEach((c, i) => {
+      const code = cleanBarcode(c);
+      if (code && codeColors[i] && colors.includes(codeColors[i])) barcodeColors[code] = codeColors[i];
+    });
+
     const product: Product = {
       ...p,
       name: p.name.trim(),
@@ -178,6 +187,7 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
       code: p.code.trim(),
       barcode: barcodes[0],
       moreBarcodes: barcodes.length > 1 ? barcodes.slice(1) : undefined,
+      barcodeColors: Object.keys(barcodeColors).length ? barcodeColors : undefined,
       cost,
       coefficient: priceMode === "coef" && ownCoef ? ownCoef : null,
       priceOverride: priceMode === "fijo" ? parseNumber(fixedText) : null,
@@ -268,16 +278,26 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
                   </Button>
                 </div>
               </Field>
-              <Field label="Códigos de barras" htmlFor="f-barcode-0" error={errors.barcode} hint="Opcionales. Si cada color trae su código, cargá uno en cada casillero. Tocá uno y pistoleá.">
-                <div className="grid grid-cols-2 gap-2">
+              <Field
+                label="Códigos de barras"
+                htmlFor="f-barcode-0"
+                error={errors.barcode}
+                className="sm:col-span-2"
+                hint={
+                  manyColors
+                    ? "Opcionales. Si cada color trae su código, pistoleá uno en cada casillero y elegí su color: en el remito entra directo ese color."
+                    : "Opcionales. Tocá un casillero y pistoleá. Si el artículo tiene varios colores, agregalos abajo y acá vas a poder elegir el color de cada código."
+                }
+              >
+                <div className="grid gap-2 sm:grid-cols-2">
                   {codes.map((code, i) => (
+                    <div key={i} className="flex gap-2">
                     <Input
-                      key={i}
                       id={`f-barcode-${i}`}
                       aria-label={`Código de barras ${i + 1}`}
                       inputMode="numeric"
                       autoComplete="off"
-                      className="num"
+                      className="num min-w-0 flex-1"
                       placeholder={`Código ${i + 1}`}
                       value={code}
                       onChange={(e) => setCodes(codes.map((c, k) => (k === i ? cleanBarcode(e.target.value) : c)))}
@@ -289,6 +309,20 @@ export function ProductForm({ initial, initialBarcode }: { initial?: Product; in
                         }
                       }}
                     />
+                    {manyColors && (
+                      <Select
+                        aria-label={`Color del código ${i + 1}`}
+                        className="w-36 shrink-0"
+                        value={colors.includes(codeColors[i]) ? codeColors[i] : ""}
+                        onChange={(e) => setCodeColors(codeColors.map((c, k) => (k === i ? e.target.value : c)))}
+                      >
+                        <option value="">Color…</option>
+                        {colors.map((c) => (
+                          <option key={c}>{c}</option>
+                        ))}
+                      </Select>
+                    )}
+                    </div>
                   ))}
                 </div>
               </Field>

@@ -31,6 +31,13 @@ export function findExact<T extends Pick<Product, "code"> & WithBarcodes>(produc
   return nq ? products.find((p) => normalizeText(p.code) === nq) : undefined;
 }
 
+/** Color del código de barras pistoleado, si se cargó de qué color es y ese color sigue existiendo. */
+export function colorOfBarcode(p: Pick<Product, "barcodeColors" | "variants">, q: string): string | undefined {
+  if (!looksLikeBarcode(q)) return undefined;
+  const color = p.barcodeColors?.[cleanBarcode(q)];
+  return color && p.variants.some((v) => v.color === color) ? color : undefined;
+}
+
 /** Busca artículos: primero el que coincide exacto, después los que contienen el texto. */
 export function searchProducts<T extends Pick<Product, "code" | "name"> & WithBarcodes>(products: T[], q: string, limit = 8): T[] {
   const nq = normalizeText(q);
